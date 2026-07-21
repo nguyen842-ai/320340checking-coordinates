@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Công cụ Dò Tọa Độ TFT 320x240</title>
+    <style>
+        body {
+            background-color: #1e1e1e; color: #00ff00; font-family: 'Courier New', Courier, monospace;
+            display: flex; flex-direction: column; align-items: center; padding: 20px;
+        }
+        h2 { color: #ff00ff; text-transform: uppercase; text-shadow: 2px 2px #000; }
+        .upload-btn {
+            background: #007acc; color: white; padding: 10px 20px; border: none; 
+            border-radius: 5px; cursor: pointer; font-weight: bold; margin-bottom: 20px;
+        }
+        .upload-btn:hover { background: #005f99; }
+        .workspace {
+            display: flex; gap: 30px; margin-top: 10px;
+        }
+        .canvas-container {
+            position: relative; border: 4px solid #333; border-radius: 8px;
+            background: #000; width: 320px; height: 240px; cursor: crosshair;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.2);
+        }
+        canvas { display: block; }
+        .info-panel {
+            background: #252526; padding: 20px; border-radius: 8px;
+            border: 1px solid #444; width: 350px;
+        }
+        .live-coord { font-size: 20px; color: #00ffff; margin-bottom: 15px; }
+        .code-box {
+            background: #000; color: #d4d4d4; padding: 10px; border-left: 4px solid #ff00ff;
+            font-family: monospace; white-space: pre-wrap; word-break: break-all; min-height: 80px;
+        }
+        .instruction { color: #888; font-size: 14px; margin-top: 15px; line-height: 1.5; }
+    </style>
+</head>
+<body>
+
+    <h2>Máy Dò Tọa Độ ESP32 - ILI9341</h2>
+    
+    <label class="upload-btn">
+        <input type="file" id="imageLoader" name="imageLoader" accept="image/*" style="display:none;"/>
+        TẢI ẢNH GIAO DIỆN LÊN (320x240)
+    </label>
+
+    <div class="workspace">
+        <div class="canvas-container">
+            <canvas id="tftCanvas" width="320" height="240"></canvas>
+        </div>
+        
+        <div class="info-panel">
+            <div class="live-coord" id="live-coord">X: 0 | Y: 0</div>
+            
+            <div style="color: #ffcc00; margin-bottom: 5px;">Mã C++ cho Arduino:</div>
+            <div class="code-box" id="code-output">
+// Kéo thả chuột trên ảnh để tạo vùng
+// Code sẽ xuất hiện ở đây...
+            </div>
+            
+            <div class="instruction">
+                <b>Mẹo sử dụng:</b><br>
+                1. Di chuột để xem tọa độ 1 điểm (dùng cho vẽ điểm sao lấp lánh).<br>
+                2. <b>Nhấn giữ và kéo chuột</b> thành hình chữ nhật để lấy thông số Width (Rộng), Height (Cao) chuẩn xác cho màn hình PC, Arcade, Đồng hồ.
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('tftCanvas');
+        const ctx = canvas.getContext('2d');
+        const imageLoader = document.getElementById('imageLoader');
+        let img = new Image();
+        
+        // Vẽ chữ hướng dẫn ban đầu
+        ctx.fillStyle = "#555";
+        ctx.textAlign = "center";
+        ctx.font = "14px Courier New";
+        ctx.fillText("Bấm TẢI ẢNH LÊN để bắt đầu", 160, 120);
+
+        imageLoader.addEventListener('change', handleImage, false);
+
+        function handleImage(e) {
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                img.onload = function() {
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, 0, 0, 320, 240); // Ép ảnh về chuẩn TFT 320x240
+                }
+                img.src = event.target.result;
+            }
+            reader.readAsDataURL(e.target.files[0]);
+        }
+
+        // Logic Kéo thả để lấy tọa độ
+        let isDrawing = false;
+        let startX, startY;
+
+        canvas.addEventListener('mousemove', function(e) {
+            const rect = canvas.getBoundingClientRect();
+            const x = Math.floor(e.clientX - rect.left);
+            const y = Math.floor(e.clientY - rect.top);
+            document.getElementById('live-coord').innerText = `X: ${x} | Y: ${y}`;
+
+            if(isDrawing) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                if(img.src) ctx.drawImage(img, 0, 0, 320, 240); // Vẽ lại nền
+                
+                // Vẽ khung chữ nhật màu hồng nét đứt
+                ctx.strokeStyle = "#ff00ff";
+                ctx.lineWidth = 2;
+                ctx.setLineDash([4, 2]);
+                const width = x - startX;
+                const height = y - startY;
+                ctx.strokeRect(startX, startY, width, height);
+            }
+        });
+
+        canvas.addEventListener('mousedown', function(e) {
+            const rect = canvas.getBoundingClientRect();
+            startX = Math.floor(e.clientX - rect.left);
+            startY = Math.floor(e.clientY - rect.top);
+            isDrawing = true;
+        });
+
+        canvas.addEventListener('mouseup', function(e) {
+            isDrawing = false;
+            const rect = canvas.getBoundingClientRect();
+            const endX = Math.floor(e.clientX - rect.left);
+            const endY = Math.floor(e.clientY - rect.top);
+            
+            // Xử lý kéo ngược
+            const finalX = Math.min(startX, endX);
+            const finalY = Math.min(startY, endY);
+            const width = Math.abs(endX - startX);
+            const height = Math.abs(endY - startY);
+
+            // Sinh code C++
+            if(width > 2 && height > 2) { // Nếu vẽ khung
+                document.getElementById('code-output').innerText = 
+`const int objX = ${finalX};\nconst int objY = ${finalY};\nconst int objW = ${width};\nconst int objH = ${height};`;
+            } else { // Nếu chỉ click 1 điểm
+                document.getElementById('code-output').innerText = 
+`int dotX = ${finalX};\nint dotY = ${finalY};`;
+            }
+        });
+    </script>
+</body>
+</html>
